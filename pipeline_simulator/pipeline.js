@@ -5,8 +5,16 @@ function regNum(tok) { return parseInt(tok.substring(1)); }
 function parseInstruction(line, index) {
   const baseInstr = { opcode: "nop", pc: index, raw: line || "nop" };
   if (!line) return baseInstr;
-  const s = line.trim();
+  let s = line.trim();
   if (s === "" || s.startsWith("#")) return baseInstr;
+
+  // Strip label if it exists
+  const labelMatch = s.match(/^(\w+):/);
+  if (labelMatch) {
+    s = s.substring(labelMatch[0].length).trim();
+    // If the line is just a label, it's a nop
+    if (s === "") return baseInstr;
+  }
 
   const t = s.replace(",", " ").split(/\s+/);
   const op = t[0];
@@ -127,26 +135,32 @@ class PipelineSimulator {
   detectLoadUseHazard() {
     const idInstr = this.IF_ID.instr;
     const exInstr = this.ID_EX.instr;
-    if (this.isNOP(idInstr) || this.isNOP(exInstr)) return false;
-    if (exInstr.opcode !== "lw") return false;
+    const memInstr = this.EX_MEM.instr; // Check against instruction in MEM stage as well
+    if (this.isNOP(idInstr)) return false;
 
-    const reads = [];
-    switch (idInstr.opcode) {
-      case "add": case "sub": case "and": case "or": case "xor": case "slt":
-        reads.push(idInstr.rs1, idInstr.rs2); break;
-      case "addi": case "jalr": case "lw":
-        reads.push(idInstr.rs1); break;
-      case "sw":
-        reads.push(idInstr.rs1, idInstr.rs2); break;
-      case "beq": case "bne":
-        reads.push(idInstr.rs1, idInstr.rs2); break;
-      default:
-        break;
-    }
-    for (let r of reads) {
-      if (r !== undefined && r === exInstr.rd) return true;
-    }
-    return false;
+    const checkHazard = (stageInstr) => {
+      if (this.isNOP(stageInstr) || stageInstr.opcode !== "lw") return false;
+
+      const reads = [];
+      switch (idInstr.opcode) {
+        case "add": case "sub": case "and": case "or": case "xor": case "slt":
+          reads.push(idInstr.rs1, idInstr.rs2); break;
+        case "addi": case "jalr": case "lw":
+          reads.push(idInstr.rs1); break;
+        case "sw":
+          reads.push(idInstr.rs1, idInstr.rs2); break;
+        case "beq": case "bne":
+          reads.push(idInstr.rs1, idInstr.rs2); break;
+        default:
+          break;
+      }
+      for (let r of reads) {
+        if (r !== undefined && r === stageInstr.rd) return true;
+      }
+      return false;
+    };
+
+    return checkHazard(exInstr) || checkHazard(memInstr);
   }
 
   getOperandValue(regNum, defaultVal) {
@@ -307,32 +321,34 @@ class PipelineSimulator {
     if (["beq","bne","jal","jalr"].includes(instr.opcode)) {
       const actualTaken = !!takeBranch;
       
-      if (this.predictorMode === "onebit") {
+      // For unconditional jumps like jal and jalr, we don't use the predictor, but we need to change PC
+      if (instr.opcode === "jal" || instr.opcode === "jalr") {
+          this.flushes++; // Unconditional jumps always flush the pipeline
+          if(!this.isNOP(this.IF_ID.instr)) this.flushedPCs.push(this.IF_ID.instr.pc);
+          if(!this.isNOP(this.ID_EX.instr)) this.flushedPCs.push(this.ID_EX.instr.pc);
+          this.IF_ID = { instr: this.nopInstr, pc:0, predictedFromPC:null, predictedTaken:false };
+          this.ID_EX = { instr: this.nopInstr };
+          this.pc = targetPC;
+      } else if (this.predictorMode === "onebit") {
         this.predictor.update(stage.pc, actualTaken);
         
-        // A info de predição veio junto com a instrução (stage)
         let predictedInfo = stage; 
         
-        // Checa se uma predição foi feita (predictedFromPC é o PC da branch)
         if (predictedInfo && predictedInfo.predictedFromPC === stage.pc) { 
-          
-          if (predictedInfo.predictedTaken === actualTaken) {
-            this.branchCorrect++;
-          } else {
+          if (predictedInfo.predictedTaken !== actualTaken) {
             // MISPREDICT!
             this.flushes++;
-            // As instruções erradas estão em IF_ID e ID_EX
             if(!this.isNOP(this.IF_ID.instr)) this.flushedPCs.push(this.IF_ID.instr.pc);
             if(!this.isNOP(this.ID_EX.instr)) this.flushedPCs.push(this.ID_EX.instr.pc);
             
             this.IF_ID = { instr: this.nopInstr, pc:0, predictedFromPC:null, predictedTaken:false };
-            this.ID_EX = { instr: this.nopInstr }; // Limpa o ID_EX
+            this.ID_EX = { instr: this.nopInstr };
             
-            // Seta o PC para o lugar certo
             this.pc = actualTaken ? targetPC : stage.pc + 1;
+          } else {
+            this.branchCorrect++;
           }
         } 
-        
       } else { // Static not-taken
         this.branchPredictions++;
         if (actualTaken) {
