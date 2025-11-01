@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Simulador Pipeline – Arquitetura II</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <h1>Simulador Pipeline (Arquitetura II)</h1>
+
+    <div id="program-container">
+        <h3>Benchmark:</h3>
+        <select id="benchmark-select">
+            <option value="">-- Selecione um benchmark --</option>
+            <option value="alu1">ALU 1 – Somatório simples</option>
+            <option value="alu2">ALU 2 – Operações encadeadas</option>
+            <option value="mem1">MEM 1 – Leitura Sequencial</option>
+            <option value="mem2">MEM 2 – Escrita Sequencial</option>
+            <option value="ctrl1">CTRL 1 – Loop simples (branch taken)</option>
+            <option value="ctrl2">CTRL 2 – Branch alternado (taken/not taken)</option>
+        </select>
+
+        <h3>Programa:</h3>
+        <textarea id="program-input" placeholder="// Código Assembly aqui..."></textarea>
+
+        <div class="controls">
+            <button id="btn-load">Carregar Programa</button>
+            <button id="btn-step">Próximo Ciclo</button>
+            <button id="btn-run">Executar Tudo</button>
+            <button id="btn-reset">Resetar</button>
+            <button id="btn-export">Exportar CSV</button>
+        </div>
+    </div>
+
+    <div id="sim-container">
+        <h3>Pipeline (Estado Atual):</h3>
+        <table id="pipeline">
+            <tr>
+                <th>IF</th>
+                <th>ID</th>
+                <th>EX</th>
+                <th>MEM</th>
+                <th>WB</th>
+            </tr>
+            <tr>
+                <td id="stage-if">-</td>
+                <td id="stage-id">-</td>
+                <td id="stage-ex">-</td>
+                <td id="stage-mem">-</td>
+                <td id="stage-wb">-</td>
+            </tr>
+        </table>
+
+        <div id="registers-container">
+            <h3>Registradores</h3>
+            <table id="registers">
+                <tr>
+                    <th>Registrador</th>
+                    <th>Valor</th>
+                </tr>
+            </table>
+        </div>
+
+        <h3>Métricas:</h3>
+        <table id="metrics">
+            <tr>
+                <th>Ciclos</th>
+                <th>CPI</th>
+                <th>Stalls</th>
+                <th>Flushes</th>
+                <th>Branch Hits</th>
+                <th>Cache I Hit%</th>
+                <th>Cache D Hit%</th>
+                <th>MPKI-I</th>
+                <th>MPKI-D</th>
+                <th>AMAT-I</th>
+                <th>AMAT-D</th>
+            </tr>
+            <tr>
+                <td id="metrics-cycles">0</td>
+                <td id="metrics-cpi">0</td>
+                <td id="metrics-stalls">0</td>
+                <td id="metrics-flushes">0</td>
+                <td id="metrics-branch">0</td>
+                <td id="metrics-ci">0</td>
+                <td id="metrics-cd">0</td>
+                <td id="metrics-mpki-i">0</td>
+                <td id="metrics-mpki-d">0</td>
+                <td id="metrics-amat-i">0</td>
+                <td id="metrics-amat-d">0</td>
+            </tr>
+        </table>
+    </div>
+
+    <div id="diagram-container">
+        <h3>Diagrama de Pipeline (Ciclos):</h3>
+        <div id="pipeline-diagram-container">
+            <table id="pipeline-diagram">
+                <thead>
+                    <tr id="pipeline-diagram-header">
+                        <th>Instrução</th>
+                        </tr>
+                </thead>
+                <tbody id="pipeline-diagram-body">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+
+
+    <script src="simulator.js"></script>
+    <script>
+        let sim = null;
+        let running = false;
+        let pipelineHistory = []; // [ { pc: 0, cycles: ["IF", "ID", "EX"] }, ... ]
+
+        const benchmarks = {
+            alu1: [
+                "addi x1, x0, 10", // pc 0
+                "addi x2, x0, 0",  // pc 1
+                "addi x5, x0, 1",  // pc 2
+            "loop:",
+                "add x2, x2, x1",  // pc 3
+                "sub x1, x1, x5",  // pc 4
+                "bne x1, x0, -2",  // pc 5. Pula para pc 3 (5 + -2 = 3)
+                "nop"              // pc 6
+            ],
+            alu2: [
+                "addi x1, x0, 5",
+                "addi x2, x0, 2",
+                "add x3, x1, x2",
+                "sub x4, x3, x1",
+                "xor x5, x3, x4",
+                "or x6, x5, x2",
+                "and x7, x6, x1",
+                "nop"
+            ],
+            mem1: [
+                "addi x1, x0, 0",
+                "lw x2, 0(x1)",
+                "add x3, x2, x2", // Stall (Load-Use)
+                "lw x4, 1(x1)",
+                "add x5, x4, x4", // Stall (Load-Use)
+                "nop"
+            ],
+            mem2: [
+                "addi x1, x0, 0",
+                "addi x2, x0, 5",
+                "sw x2, 0(x1)",
+                "sw x2, 1(x1)",
+                "sw x2, 2(x1)",
+                "sw x2, 3(x1)",
+                "nop"
+            ],
+            ctrl1: [
+                "addi x1, x0, 3", // Loop 3 vezes
+                "addi x5, x0, 1",
+            "loop_ctrl:",
+                "sub x1, x1, x5", // pc 2
+                "bne x1, x0, -1", // pc 3. Pula para pc 2 (3 + -1 = 2)
+                "nop"              // pc 4
+            ],
+            ctrl2: [
+                "addi x1, x0, 0",
+                "addi x2, x0, 1",
+                "beq x1, x2, 2", // Not-Taken (pc 2 -> pc 3)
+                "addi x3, x0, 5", // pc 3
+                "bne x1, x2, -3", // Taken (pc 4 -> pc 1) (Flush!)
+                "nop"              // pc 5
+            ]
+        };
+
+        document.getElementById('benchmark-select').addEventListener('change', e => {
+            const val = e.target.value;
+            if (benchmarks[val]) {
+                document.getElementById('program-input').value = benchmarks[val].join("\n");
+            }
+        });
+
+        const regsTable = document.getElementById('registers');
+        for (let i = 0; i < 32; i++) {
+            const row = regsTable.insertRow();
+            row.insertCell().innerText = 'x' + i;
+            row.insertCell().id = 'reg-' + i;
+            row.cells[1].innerText = '0';
+        }
+
+        document.getElementById('btn-load').addEventListener('click', () => {
+            const programText = document.getElementById('program-input').value.trim();
+             const program = programText.split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'));
+
+            const config = {
+                predictorMode: "onebit",
+                predictorSize: 32,
+                L1ISizeWords: 64, L1ILineWords: 4, L1IAssoc: 2, L1IHit: 1, L1IMissPenalty: 8,
+                L1DSizeWords: 64, L1DLineWords: 4, L1DAssoc: 2, L1DHit: 1, L1DMissPenalty: 12
+            };
+
+            sim = new PipelineSimulator(program, config);
+
+            pipelineHistory = [];
+            const diagramBody = document.getElementById('pipeline-diagram-body');
+            const diagramHeader = document.getElementById('pipeline-diagram-header');
+
+            diagramBody.innerHTML = "";
+            diagramHeader.innerHTML = "<th>Instrução</th>";
+            diagramHeader.insertCell().innerText = "C 0";
+
+            sim.program.forEach((instr, index) => {
+                if (instr.opcode === 'nop' || instr.raw.includes(':')) return;
+
+                const row = diagramBody.insertRow();
+                row.id = `instr-row-${index}`;
+
+                const nameCell = row.insertCell();
+                nameCell.innerText = `(${index}) ${instr.raw}`;
+
+                const cycleCell = row.insertCell();
+                cycleCell.innerText = " ";
+                cycleCell.className = "stage- ";
+
+                pipelineHistory.push({
+                    pc: index,
+                    row: row,
+                    cycles: [" "]
+                });
+            });
+
+            updateUI();
+        });
+
+        document.getElementById('btn-step').addEventListener('click', () => {
+            if (!sim || sim.finished) return;
+            sim.tick();
+            updateUI();
+            updatePipelineDiagram();
+        });
+
+        document.getElementById('btn-run').addEventListener('click', async () => {
+            if (!sim) return;
+            running = true;
+            while(running && !sim.finished && sim.cycle < 500) {
+                sim.tick();
+                updateUI();
+                updatePipelineDiagram();
+                await new Promise(r => setTimeout(r, 100));
+            }
+            running = false;
+            if (sim.cycle >= 500) {
+                 alert("Limite de 500 ciclos atingido. Interrompendo.");
+            }
+        });
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            running = false;
+            sim = null;
+
+            document.querySelectorAll('#pipeline td').forEach(td => td.innerText = '-');
+            for (let i = 0; i < 32; i++) document.getElementById('reg-' + i).innerText = '0';
+            document.querySelectorAll('#metrics td').forEach(td => td.innerText = '0');
+
+            document.getElementById('pipeline-diagram-body').innerHTML = "";
+            document.getElementById('pipeline-diagram-header').innerHTML = "<th>Instrução</th>";
+            pipelineHistory = [];
+        });
+
+        document.getElementById('btn-export').addEventListener('click', () => {
+            if (!sim) { alert("Nenhuma simulação carregada!"); return; }
+            sim.exportMetricsCSV();
+            alert("Arquivo CSV exportado com sucesso!");
+        });
+
+
+        // =============================================
+        // === FUNÇÃO updatePipelineDiagram CORRIGIDA ===
+        // =============================================
+        function updatePipelineDiagram() {
+            if (!sim) return;
+            const cycle = sim.cycle;
+
+            document.getElementById('pipeline-diagram-header').insertCell().innerText = `C ${cycle}`;
+
+            const stageMap = new Map();
+            if (!sim.isNOP(sim.IF_ID.instr)) stageMap.set(sim.IF_ID.instr.pc, "IF");
+            if (!sim.isNOP(sim.ID_EX.instr)) stageMap.set(sim.ID_EX.instr.pc, "ID");
+            if (!sim.isNOP(sim.EX_MEM.instr)) stageMap.set(sim.EX_MEM.instr.pc, "EX");
+            if (!sim.isNOP(sim.MEM_WB.instr)) stageMap.set(sim.MEM_WB.instr.pc, "MEM");
+            if (!sim.isNOP(sim.lastCommittedInstr)) stageMap.set(sim.lastCommittedInstr.pc, "WB");
+
+            pipelineHistory.forEach(hist => {
+                const pc = hist.pc;
+                const lastCycleStage = hist.cycles[hist.cycles.length - 1];
+                let currentStage = " "; // Default
+
+                // ***** LÓGICA REORDENADA *****
+                // 1. PRIORIDADE MÁXIMA: Se já terminou ou foi flushada, continua assim.
+                if (lastCycleStage === "WB" || lastCycleStage === "." || lastCycleStage === "FLUSH") {
+                    currentStage = (lastCycleStage === "FLUSH") ? "FLUSH" : ".";
+                }
+                // 2. Se não terminou, verifica se está ATIVA em algum estágio neste ciclo.
+                else if (stageMap.has(pc)) {
+                    currentStage = stageMap.get(pc);
+                }
+                // 3. Se não está ativa e não terminou, verifica se é um STALL ou FLUSH.
+                else if (sim.flushedPCs.includes(pc)) {
+                     // Foi flushada NESTE ciclo (não estava no mapa, mas está na lista de flush)
+                    currentStage = "FLUSH";
+                } else if (sim.injectedStall && lastCycleStage === "ID") {
+                     // Estava em ID, bolha foi injetada -> STALL visual em EX
+                    currentStage = "STALL";
+                } else if (sim.isCacheStall && lastCycleStage !== " ") {
+                     // Stall de Cache ou Load-Use em IF -> repete último estágio ativo (IF/ID/EX/MEM)
+                    currentStage = lastCycleStage;
+                }
+                // Se nenhuma das condições acima for atendida, continua como " " (vazio).
+
+                const cell = hist.row.insertCell();
+                cell.innerText = currentStage;
+                // Usa 'dot' como classe CSS para o caractere '.'
+                cell.className = `stage-${currentStage.toLowerCase().replace('.', 'dot')}`;
+
+                hist.cycles.push(currentStage);
+            });
+
+            const container = document.getElementById('pipeline-diagram-container');
+            container.scrollLeft = container.scrollWidth;
+        }
+
+        function updateUI() {
+            if (!sim) return;
+
+            document.getElementById('stage-if').innerText = sim.IF_ID.instr.raw || 'nop';
+            document.getElementById('stage-id').innerText = sim.ID_EX.instr.raw || 'nop';
+            document.getElementById('stage-ex').innerText = sim.EX_MEM.instr.raw || 'nop';
+            document.getElementById('stage-mem').innerText = sim.MEM_WB.instr.raw || 'nop';
+            // A tabela de estado atual mostra o que acabou de SAIR do WB, ou o que está no reg MEM_WB se nada saiu
+            document.getElementById('stage-wb').innerText = sim.lastCommittedInstr ? sim.lastCommittedInstr.raw : (sim.MEM_WB.instr.raw || 'nop');
+
+
+            sim.regFile.regs.forEach((val, i) => {
+                document.getElementById('reg-' + i).innerText = val;
+            });
+
+            document.getElementById('metrics-cycles').innerText = sim.cycle;
+            const CPI = sim.instructionsCommitted > 0 ? (sim.cycle / sim.instructionsCommitted).toFixed(2) : 0;
+            document.getElementById('metrics-cpi').innerText = CPI;
+            document.getElementById('metrics-stalls').innerText = sim.stallsData + sim.stallsCache;
+            document.getElementById('metrics-flushes').innerText = sim.flushes;
+            document.getElementById('metrics-branch').innerText = sim.branchPredictions ? `${sim.branchCorrect}/${sim.branchPredictions}` : "0/0";
+
+            const kiloInstructions = sim.instructionsCommitted / 1000;
+
+            const statsI = sim.cacheI.stats();
+            const missRateI = 1.0 - statsI.hitRate;
+            const amat_i = sim.cacheI.hitTime + (missRateI * sim.cacheI.missPenalty);
+            const mpki_i = kiloInstructions > 0 ? (sim.cacheI.misses / kiloInstructions).toFixed(2) : 0;
+
+            document.getElementById('metrics-ci').innerText = (statsI.hitRate * 100).toFixed(1);
+            document.getElementById('metrics-mpki-i').innerText = mpki_i;
+            document.getElementById('metrics-amat-i').innerText = amat_i.toFixed(2);
+
+            const statsD = sim.cacheD.stats();
+            const missRateD = 1.0 - statsD.hitRate;
+            const amat_d = sim.cacheD.hitTime + (missRateD * sim.cacheD.missPenalty);
+            const mpki_d = kiloInstructions > 0 ? (sim.cacheD.misses / kiloInstructions).toFixed(2) : "0";
+
+            document.getElementById('metrics-cd').innerText = (statsD.hitRate * 100).toFixed(1);
+            document.getElementById('metrics-mpki-d').innerText = mpki_d;
+            document.getElementById('metrics-amat-d').innerText = amat_d.toFixed(2);
+        }
+    </script>
+</body>
+</html>
