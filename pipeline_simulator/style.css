@@ -25,30 +25,15 @@ body {
     color: var(--text);
     margin: 0;
     padding: 20px;
-    display: grid;
-    grid-template-columns: 1fr 1.5fr;
-    
-    /* ===== CORREÇÃO AQUI ===== */
-    /* Mudei de 'auto 1fr auto' para 'auto auto auto' 
-       Isso impede a linha do meio de esticar sozinha. */
-    grid-template-rows: auto auto auto;
-    
-    grid-template-areas:
-        "header header"
-        "left right"
-        "diagram diagram";
-    gap: 20px;
-    min-height: 95vh; 
-    box-sizing: border-box; 
 }
 
 h1 {
-    grid-area: header;
     text-align: center;
     color: var(--c8);
     font-size: 28px;
     margin-top: 0;
-    margin-bottom: 10px;
+    margin-bottom: 20px;
+    grid-column: 1 / -1;
 }
 
 h3 {
@@ -56,42 +41,30 @@ h3 {
     margin-bottom: 10px;
 }
 
-#program-container {
-    grid-area: left;
+.main-container {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 20px;
+    align-items: start;
+}
+
+.config-col, .sim-col {
     background: var(--c2);
     border: 1px solid var(--c4);
     border-radius: 12px;
     padding: 15px;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-    display: flex;
-    flex-direction: column;
-    
-    /* ===== ADIÇÃO AQUI ===== */
-    /* Damos uma altura fixa para este container.
-       Os itens flex (como o textarea) vão crescer para preencher isso. */
-    height: 75vh;
 }
 
-#sim-container {
-    grid-area: right;
-    background: var(--c2);
-    border: 1px solid var(--c4);
-    border-radius: 12px;
-    padding: 15px;
+.program-input-area {
     display: flex;
     flex-direction: column;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-    overflow: hidden; 
-    
-    /* ===== ADIÇÃO AQUI ===== */
-    /* Mesma altura do container da esquerda para consistência. */
-    height: 75vh;
+    height: 300px;
 }
 
-textarea {
+textarea#program-input {
     width: 100%;
     flex-grow: 1;
-    min-height: 200px; 
     font-family: monospace;
     font-size: 14px;
     border: 1px solid var(--c5);
@@ -100,10 +73,43 @@ textarea {
     background: var(--c1);
     box-sizing: border-box;
     color: var(--text);
+    resize: vertical;
 }
 
-.controls {
+.cache-config-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 15px;
     margin-top: 10px;
+}
+
+.cache-config-group {
+    background-color: var(--c1);
+    border: 1px solid var(--c4);
+    border-radius: 8px;
+    padding: 10px;
+}
+.cache-config-group h4 {
+    margin: 0 0 10px 0;
+    text-align: center;
+    color: var(--c8);
+}
+.cache-config-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+.cache-config-group input {
+    width: 100%;
+    padding: 5px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    border: 1px solid var(--c5);
+}
+
+
+.controls {
+    margin-bottom: 15px;
 }
 
 .controls button {
@@ -125,14 +131,11 @@ textarea {
 
 table {
     border-collapse: collapse;
-    margin-top: 10px;
     width: 100%;
     font-size: 14px;
-    table-layout: fixed;
 }
 
-th,
-td {
+th, td {
     border: 1px solid var(--c5);
     padding: 6px;
     text-align: center;
@@ -146,42 +149,31 @@ th {
     color: white;
     text-transform: uppercase;
     font-size: 13px;
-    position: sticky;
-    top: 0; 
 }
 
-td {
-    background: var(--c1);
-}
+td { background: var(--c1); }
 
 #registers-container {
-    flex-grow: 1;
+    height: 250px;
     overflow-y: auto;
-    margin-top: 10px;
     border: 1px solid var(--c5);
     border-radius: 8px;
+    margin-top: 15px;
 }
-
 #registers-container h3 {
     background-color: var(--c7);
     color: white;
     padding: 5px;
-    border-radius: 6px 6px 0 0;
     margin: 0;
     text-align: center;
     position: sticky;
     top: 0;
 }
-
-#registers {
-    width: 100%;
-    margin-top: 0;
-}
+#registers { margin-top: 0; }
 
 #metrics {
-    table-layout: auto;
+    margin-top: 15px;
 }
-
 #metrics th {
     background-color: var(--c8);
     font-size: 12px;
@@ -191,8 +183,13 @@ td {
     font-size: 13px;
     padding: 5px 3px;
 }
+#metrics td:first-child {
+    font-weight: bold;
+    text-align: left;
+    padding-left: 8px;
+}
 
-select {
+select#benchmark-select {
     padding: 6px 10px;
     border-radius: 6px;
     border: 1px solid var(--c5);
@@ -205,28 +202,20 @@ select {
     box-sizing: border-box;
 }
 
-
-/* ================================== */
-/* === ESTILOS PARA DIAGRAMA === */
-/* ================================== */
-
 #diagram-container {
-    grid-area: diagram;
+    grid-column: 1 / -1;
     background: var(--c2);
     border: 1px solid var(--c4);
     border-radius: 12px;
     padding: 15px;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
-    max-height: 300px; 
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
+    margin-top: 20px;
 }
 
 #pipeline-diagram-container {
     width: 100%;
-    overflow-x: auto; /* Rolagem horizontal */
-    flex-grow: 1;
+    max-height: 400px;
+    overflow: auto;
     border: 1px solid var(--c5);
     border-radius: 8px;
 }
@@ -238,15 +227,8 @@ select {
     font-family: monospace;
     font-size: 13px;
 }
-
-#pipeline-diagram th,
-#pipeline-diagram td {
-    min-width: 50px; 
-    padding: 6px 4px;
-}
-
-#pipeline-diagram th:first-child,
-#pipeline-diagram td:first-child {
+#pipeline-diagram th, #pipeline-diagram td { min-width: 50px; }
+#pipeline-diagram th:first-child, #pipeline-diagram td:first-child {
     position: sticky;
     left: 0;
     background-color: var(--c6);
@@ -256,13 +238,12 @@ select {
     padding-left: 10px;
     z-index: 2;
 }
-
 #pipeline-diagram th {
+    position: sticky; top: 0;
     background-color: var(--c7);
     z-index: 1;
 }
 
-/* Cores dos estágios */
 .stage-if { background-color: var(--stage-if); }
 .stage-id { background-color: var(--stage-id); }
 .stage-ex { background-color: var(--stage-ex); }
@@ -271,5 +252,5 @@ select {
 .stage-stall { background-color: var(--stage-stall); font-weight: bold; }
 .stage-freeze { background-color: var(--c5); }
 .stage-flush { background-color: var(--stage-flush); font-weight: bold; }
-.stage-\. { background-color: var(--stage-done); color: #aaa; } /* Concluído */
-.stage-  { background-color: var(--c1); } /* Vazio */
+.stage-\\. { background-color: var(--stage-done); color: #aaa; }
+.stage-  { background-color: var(--c1); }

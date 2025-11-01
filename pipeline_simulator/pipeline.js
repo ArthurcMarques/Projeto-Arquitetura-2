@@ -77,21 +77,41 @@ class PipelineSimulator {
     this.regFile = new RegisterFile();
     this.memory = new Memory(config.memorySizeWords || 4096);
 
+    // Build cache hierarchy
+    this.L3 = new AssociativeCache({
+      name: "L3",
+      sizeWords: config.L3SizeWords,
+      lineSizeWords: config.L3LineWords,
+      associativity: config.L3Assoc,
+      hitTime: config.L3Hit,
+      nextLevel: this.memory,
+      missPenalty: config.memoryPenalty || 100 // Penalty to access main memory
+    });
+
+    this.L2 = new AssociativeCache({
+      name: "L2",
+      sizeWords: config.L2SizeWords,
+      lineSizeWords: config.L2LineWords,
+      associativity: config.L2Assoc,
+      hitTime: config.L2Hit,
+      nextLevel: this.L3
+    });
+
     this.cacheI = new AssociativeCache({
       name: "L1I",
-      sizeWords: config.L1ISizeWords || 256,
-      lineSizeWords: config.L1ILineWords || 4,
-      associativity: config.L1IAssoc || 2,
-      hitTime: config.L1IHit || 1,
-      missPenalty: config.L1IMissPenalty || 10
+      sizeWords: config.L1ISizeWords,
+      lineSizeWords: config.L1ILineWords,
+      associativity: config.L1IAssoc,
+      hitTime: config.L1IHit,
+      nextLevel: this.L2
     });
     this.cacheD = new AssociativeCache({
       name: "L1D",
-      sizeWords: config.L1DSizeWords || 256,
-      lineSizeWords: config.L1DLineWords || 4,
-      associativity: config.L1DAssoc || 2,
-      hitTime: config.L1DHit || 1,
-      missPenalty: config.L1DMissPenalty || 10
+      sizeWords: config.L1DSizeWords,
+      lineSizeWords: config.L1DLineWords,
+      associativity: config.L1DAssoc,
+      hitTime: config.L1DHit,
+      nextLevel: this.L2
     });
 
     this.predictorMode = config.predictorMode || "static";
@@ -362,7 +382,7 @@ class PipelineSimulator {
 
     if (instr.opcode === "lw") {
       const addr = stage.aluResult;
-      const res = this.cacheD.read(addr, this.memory);
+      const res = this.cacheD.read(addr);
       if (!res.hit) {
         this.stallCycles = res.latency;
         this.stallsCache += res.latency;
@@ -373,7 +393,7 @@ class PipelineSimulator {
     } else if (instr.opcode === "sw") {
       const addr = stage.aluResult;
       const valueToStore = this.getOperandValue(instr.rs2, stage.rs2Val);
-      const res = this.cacheD.write(addr, valueToStore, this.memory);
+      const res = this.cacheD.write(addr, valueToStore);
       if (!res.hit) {
         this.stallCycles = res.latency;
         this.stallsCache += res.latency;

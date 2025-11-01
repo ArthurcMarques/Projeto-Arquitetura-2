@@ -1,110 +1,152 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
-
 <head>
     <meta charset="UTF-8" />
     <title>Simulador Pipeline – Arquitetura II</title>
     <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
     <h1>Simulador Pipeline (Arquitetura II)</h1>
 
-    <div id="program-container">
-        <h3>Benchmark:</h3>
-        <select id="benchmark-select">
-            <option value="">-- Selecione um benchmark --</option>
-            <option value="alu1">ALU 1 – Somatório simples</option>
-            <option value="alu2">ALU 2 – Operações encadeadas</option>
-            <option value="mem1">MEM 1 – Leitura Sequencial</option>
-            <option value="mem2">MEM 2 – Escrita Sequencial</option>
-            <option value="ctrl1">CTRL 1 – Loop simples (branch taken)</option>
-            <option value="ctrl2">CTRL 2 – Branch alternado (taken/not taken)</option>
-        </select>
+    <div class="main-container">
+        <div class="config-col">
+            <h3>Programa</h3>
+            <div class="program-input-area">
+                <select id="benchmark-select">
+                    <option value="">-- Selecione um benchmark --</option>
+                    <option value="alu1">ALU 1 – Somatório simples</option>
+                    <option value="alu2">ALU 2 – Operações encadeadas</option>
+                    <option value="mem1">MEM 1 – Leitura Sequencial</option>
+                    <option value="mem2">MEM 2 – Escrita Sequencial</option>
+                    <option value="ctrl1">CTRL 1 – Loop simples (branch taken)</option>
+                    <option value="ctrl2">CTRL 2 – Branch alternado (taken/not taken)</option>
+                </select>
+                <textarea id="program-input" placeholder="// Código Assembly aqui..."></textarea>
+            </div>
 
-        <h3>Programa:</h3>
-        <textarea id="program-input" placeholder="// Código Assembly aqui..."></textarea>
-
-        <div class="controls">
-            <button id="btn-load">Carregar Programa</button>
-            <button id="btn-step">Próximo Ciclo</button>
-            <button id="btn-run">Executar Tudo</button>
-            <button id="btn-reset">Resetar</button>
-            <button id="btn-export">Exportar CSV</button>
+            <h3>Configurações da Cache</h3>
+            <div class="cache-config-grid">
+                <!-- L1I -->
+                <div class="cache-config-group">
+                    <h4>Cache L1-I</h4>
+                    <label>Tamanho (words): <input type="number" id="l1i-size" value="64"></label>
+                    <label>Linha (words): <input type="number" id="l1i-line" value="4"></label>
+                    <label>Associatividade: <input type="number" id="l1i-assoc" value="2"></label>
+                    <label>Latência (ciclos): <input type="number" id="l1i-hit" value="1"></label>
+                </div>
+                <!-- L1D -->
+                <div class="cache-config-group">
+                    <h4>Cache L1-D</h4>
+                    <label>Tamanho (words): <input type="number" id="l1d-size" value="64"></label>
+                    <label>Linha (words): <input type="number" id="l1d-line" value="4"></label>
+                    <label>Associatividade: <input type="number" id="l1d-assoc" value="2"></label>
+                    <label>Latência (ciclos): <input type="number" id="l1d-hit" value="1"></label>
+                </div>
+                <!-- L2 -->
+                <div class="cache-config-group">
+                    <h4>Cache L2</h4>
+                    <label>Tamanho (words): <input type="number" id="l2-size" value="1024"></label>
+                    <label>Linha (words): <input type="number" id="l2-line" value="8"></label>
+                    <label>Associatividade: <input type="number" id="l2-assoc" value="4"></label>
+                    <label>Latência (ciclos): <input type="number" id="l2-hit" value="10"></label>
+                </div>
+                <!-- L3 -->
+                <div class="cache-config-group">
+                    <h4>Cache L3</h4>
+                    <label>Tamanho (words): <input type="number" id="l3-size" value="4096"></label>
+                    <label>Linha (words): <input type="number" id="l3-line" value="16"></label>
+                    <label>Associatividade: <input type="number" id="l3-assoc" value="8"></label>
+                    <label>Latência (ciclos): <input type="number" id="l3-hit" value="30"></label>
+                </div>
+                 <div class="cache-config-group">
+                    <h4>Memória Principal</h4>
+                    <label>Penalidade (ciclos): <input type="number" id="mem-penalty" value="100"></label>
+                </div>
+            </div>
         </div>
-    </div>
 
-    <div id="sim-container">
-        <h3>Pipeline (Estado Atual):</h3>
-        <table id="pipeline">
-            <tr>
-                <th>IF</th>
-                <th>ID</th>
-                <th>EX</th>
-                <th>MEM</th>
-                <th>WB</th>
-            </tr>
-            <tr>
-                <td id="stage-if">-</td>
-                <td id="stage-id">-</td>
-                <td id="stage-ex">-</td>
-                <td id="stage-mem">-</td>
-                <td id="stage-wb">-</td>
-            </tr>
-        </table>
+        <div class="sim-col">
+            <div class="controls">
+                <button id="btn-load">Carregar Programa</button>
+                <button id="btn-step">Próximo Ciclo</button>
+                <button id="btn-run">Executar Tudo</button>
+                <button id="btn-reset">Resetar</button>
+                <button id="btn-export">Exportar CSV</button>
+            </div>
 
-        <div id="registers-container">
-            <h3>Registradores</h3>
-            <table id="registers">
-                <tr>
-                    <th>Registrador</th>
-                    <th>Valor</th>
-                </tr>
+            <h3>Pipeline (Estado Atual)</h3>
+            <table id="pipeline">
+                <tr><th>IF</th><th>ID</th><th>EX</th><th>MEM</th><th>WB</th></tr>
+                <tr><td id="stage-if">-</td><td id="stage-id">-</td><td id="stage-ex">-</td><td id="stage-mem">-</td><td id="stage-wb">-</td></tr>
+            </table>
+
+            <div id="registers-container">
+                <h3>Registradores</h3>
+                <table id="registers">
+                    <tr><th>Registrador</th><th>Valor</th></tr>
+                </table>
+            </div>
+
+            <h3>Métricas</h3>
+            <table id="metrics">
+                <thead>
+                    <tr>
+                        <th>Métrica</th>
+                        <th>Geral</th>
+                        <th>L1-I</th>
+                        <th>L1-D</th>
+                        <th>L2</th>
+                        <th>L3</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Ciclos</td><td id="metrics-cycles">0</td><td colspan="4"></td>
+                    </tr>
+                    <tr>
+                        <td>CPI</td><td id="metrics-cpi">0</td><td colspan="4"></td>
+                    </tr>
+                    <tr>
+                        <td>Stalls</td><td id="metrics-stalls">0</td><td colspan="4"></td>
+                    </tr>
+                    <tr>
+                        <td>Flushes</td><td id="metrics-flushes">0</td><td colspan="4"></td>
+                    </tr>
+                     <tr>
+                        <td>Branch Predictor</td><td id="metrics-branch">0/0</td><td colspan="4"></td>
+                    </tr>
+                    <tr>
+                        <td>Hit Rate (%)</td><td></td>
+                        <td id="metrics-hr-l1i">0</td>
+                        <td id="metrics-hr-l1d">0</td>
+                        <td id="metrics-hr-l2">0</td>
+                        <td id="metrics-hr-l3">0</td>
+                    </tr>
+                    <tr>
+                        <td>MPKI</td><td></td>
+                        <td id="metrics-mpki-l1i">0</td>
+                        <td id="metrics-mpki-l1d">0</td>
+                        <td id="metrics-mpki-l2">0</td>
+                        <td id="metrics-mpki-l3">0</td>
+                    </tr>
+                    <tr>
+                        <td>AMAT</td><td></td>
+                        <td id="metrics-amat-l1i">0</td>
+                        <td id="metrics-amat-l1d">0</td>
+                        <td id="metrics-amat-l2">0</td>
+                        <td id="metrics-amat-l3">0</td>
+                    </tr>
+                </tbody>
             </table>
         </div>
-
-        <h3>Métricas:</h3>
-        <table id="metrics">
-            <tr>
-                <th>Ciclos</th>
-                <th>CPI</th>
-                <th>Stalls</th>
-                <th>Flushes</th>
-                <th>Branch Hits</th>
-                <th>Cache I Hit%</th>
-                <th>Cache D Hit%</th>
-                <th>MPKI-I</th>
-                <th>MPKI-D</th>
-                <th>AMAT-I</th>
-                <th>AMAT-D</th>
-            </tr>
-            <tr>
-                <td id="metrics-cycles">0</td>
-                <td id="metrics-cpi">0</td>
-                <td id="metrics-stalls">0</td>
-                <td id="metrics-flushes">0</td>
-                <td id="metrics-branch">0</td>
-                <td id="metrics-ci">0</td>
-                <td id="metrics-cd">0</td>
-                <td id="metrics-mpki-i">0</td>
-                <td id="metrics-mpki-d">0</td>
-                <td id="metrics-amat-i">0</td>
-                <td id="metrics-amat-d">0</td>
-            </tr>
-        </table>
     </div>
 
     <div id="diagram-container">
-        <h3>Diagrama de Pipeline (Ciclos):</h3>
+        <h3>Diagrama de Pipeline (Ciclos)</h3>
         <div id="pipeline-diagram-container">
             <table id="pipeline-diagram">
-                <thead>
-                    <tr id="pipeline-diagram-header">
-                        <th>Instrução</th>
-                        </tr>
-                </thead>
-                <tbody id="pipeline-diagram-body">
-                    </tbody>
+                <thead><tr id="pipeline-diagram-header"><th>Instrução</th></tr></thead>
+                <tbody id="pipeline-diagram-body"></tbody>
             </table>
         </div>
     </div>

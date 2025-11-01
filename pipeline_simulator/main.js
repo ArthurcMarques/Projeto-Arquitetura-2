@@ -73,15 +73,40 @@ for (let i = 0; i < 32; i++) {
     row.cells[1].innerText = '0';
 }
 
+function getConfigValue(id, defaultValue) {
+    const element = document.getElementById(id);
+    return element ? parseInt(element.value, 10) : defaultValue;
+}
+
 document.getElementById('btn-load').addEventListener('click', () => {
     const programText = document.getElementById('program-input').value.trim();
-     const program = programText.split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'));
+    const program = programText.split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'));
 
     const config = {
         predictorMode: "onebit",
         predictorSize: 32,
-        L1ISizeWords: 64, L1ILineWords: 4, L1IAssoc: 2, L1IHit: 1, L1IMissPenalty: 8,
-        L1DSizeWords: 64, L1DLineWords: 4, L1DAssoc: 2, L1DHit: 1, L1DMissPenalty: 12
+
+        L1ISizeWords: getConfigValue('l1i-size', 64),
+        L1ILineWords: getConfigValue('l1i-line', 4),
+        L1IAssoc: getConfigValue('l1i-assoc', 2),
+        L1IHit: getConfigValue('l1i-hit', 1),
+
+        L1DSizeWords: getConfigValue('l1d-size', 64),
+        L1DLineWords: getConfigValue('l1d-line', 4),
+        L1DAssoc: getConfigValue('l1d-assoc', 2),
+        L1DHit: getConfigValue('l1d-hit', 1),
+
+        L2SizeWords: getConfigValue('l2-size', 1024),
+        L2LineWords: getConfigValue('l2-line', 8),
+        L2Assoc: getConfigValue('l2-assoc', 4),
+        L2Hit: getConfigValue('l2-hit', 10),
+
+        L3SizeWords: getConfigValue('l3-size', 4096),
+        L3LineWords: getConfigValue('l3-line', 16),
+        L3Assoc: getConfigValue('l3-assoc', 8),
+        L3Hit: getConfigValue('l3-hit', 30),
+
+        memoryPenalty: getConfigValue('mem-penalty', 100)
     };
 
     sim = new PipelineSimulator(program, config);
@@ -158,10 +183,6 @@ document.getElementById('btn-export').addEventListener('click', () => {
     alert("Arquivo CSV exportado com sucesso!");
 });
 
-
-// =============================================
-// === FUNÇÃO updatePipelineDiagram CORRIGIDA ===
-// =============================================
 function updatePipelineDiagram() {
     if (!sim) return;
     const cycle = sim.cycle;
@@ -178,33 +199,22 @@ function updatePipelineDiagram() {
     pipelineHistory.forEach(hist => {
         const pc = hist.pc;
         const lastCycleStage = hist.cycles[hist.cycles.length - 1];
-        let currentStage = " "; // Default
+        let currentStage = " ";
 
-        // ***** LÓGICA REORDENADA *****
-        // 1. PRIORIDADE MÁXIMA: Se já terminou ou foi flushada, continua assim.
         if (lastCycleStage === "WB" || lastCycleStage === "." || lastCycleStage === "FLUSH") {
             currentStage = (lastCycleStage === "FLUSH") ? "FLUSH" : ".";
-        }
-        // 2. Se não terminou, verifica se está ATIVA em algum estágio neste ciclo.
-        else if (stageMap.has(pc)) {
+        } else if (stageMap.has(pc)) {
             currentStage = stageMap.get(pc);
-        }
-        // 3. Se não está ativa e não terminou, verifica se é um STALL ou FLUSH.
-        else if (sim.flushedPCs.includes(pc)) {
-             // Foi flushada NESTE ciclo (não estava no mapa, mas está na lista de flush)
+        } else if (sim.flushedPCs.includes(pc)) {
             currentStage = "FLUSH";
         } else if (sim.injectedStall && lastCycleStage === "ID") {
-             // Estava em ID, bolha foi injetada -> STALL visual em EX
             currentStage = "STALL";
         } else if (sim.isCacheStall && lastCycleStage !== " ") {
-             // Stall de Cache ou Load-Use em IF -> repete último estágio ativo (IF/ID/EX/MEM)
             currentStage = lastCycleStage;
         }
-        // Se nenhuma das condições acima for atendida, continua como " " (vazio).
 
         const cell = hist.row.insertCell();
         cell.innerText = currentStage;
-        // Usa 'dot' como classe CSS para o caractere '.'
         cell.className = `stage-${currentStage.toLowerCase().replace('.', 'dot')}`;
 
         hist.cycles.push(currentStage);
@@ -214,6 +224,22 @@ function updatePipelineDiagram() {
     container.scrollLeft = container.scrollWidth;
 }
 
+function calculateAMAT(cache) {
+    if (!cache) return 0;
+    const stats = cache.stats();
+    const missRate = 1.0 - stats.hitRate;
+
+    let nextLevelTime = 0;
+    if (cache.nextLevel) {
+        if (cache.nextLevel instanceof AssociativeCache) {
+            nextLevelTime = calculateAMAT(cache.nextLevel);
+        } else { // Memory
+            nextLevelTime = cache.missPenalty;
+        }
+    }
+    return cache.hitTime + (missRate * nextLevelTime);
+}
+
 function updateUI() {
     if (!sim) return;
 
@@ -221,9 +247,7 @@ function updateUI() {
     document.getElementById('stage-id').innerText = sim.ID_EX.instr.raw || 'nop';
     document.getElementById('stage-ex').innerText = sim.EX_MEM.instr.raw || 'nop';
     document.getElementById('stage-mem').innerText = sim.MEM_WB.instr.raw || 'nop';
-    // A tabela de estado atual mostra o que acabou de SAIR do WB, ou o que está no reg MEM_WB se nada saiu
     document.getElementById('stage-wb').innerText = sim.lastCommittedInstr ? sim.lastCommittedInstr.raw : (sim.MEM_WB.instr.raw || 'nop');
-
 
     sim.regFile.regs.forEach((val, i) => {
         document.getElementById('reg-' + i).innerText = val;
@@ -234,25 +258,22 @@ function updateUI() {
     document.getElementById('metrics-cpi').innerText = CPI;
     document.getElementById('metrics-stalls').innerText = sim.stallsData + sim.stallsCache;
     document.getElementById('metrics-flushes').innerText = sim.flushes;
-    document.getElementById('metrics-branch').innerText = sim.branchPredictions ? `${sim.branchCorrect}/${sim.predictions}` : "0/0";
+    document.getElementById('metrics-branch').innerText = sim.branchPredictions ? `${sim.branchCorrect}/${sim.branchPredictions}` : "0/0";
 
     const kiloInstructions = sim.instructionsCommitted / 1000;
 
-    const statsI = sim.cacheI.stats();
-    const missRateI = 1.0 - statsI.hitRate;
-    const amat_i = sim.cacheI.hitTime + (missRateI * sim.cacheI.missPenalty);
-    const mpki_i = kiloInstructions > 0 ? (sim.cacheI.misses / kiloInstructions).toFixed(2) : 0;
+    const caches = [sim.cacheI, sim.cacheD, sim.L2, sim.L3];
+    const prefixes = ['l1i', 'l1d', 'l2', 'l3'];
 
-    document.getElementById('metrics-ci').innerText = (statsI.hitRate * 100).toFixed(1);
-    document.getElementById('metrics-mpki-i').innerText = mpki_i;
-    document.getElementById('metrics-amat-i').innerText = amat_i.toFixed(2);
+    caches.forEach((cache, i) => {
+        if (!cache || !document.getElementById(`metrics-hr-${prefixes[i]}`)) return;
 
-    const statsD = sim.cacheD.stats();
-    const missRateD = 1.0 - statsD.hitRate;
-    const amat_d = sim.cacheD.hitTime + (missRateD * sim.cacheD.missPenalty);
-    const mpki_d = kiloInstructions > 0 ? (sim.cacheD.misses / kiloInstructions).toFixed(2) : "0";
+        const stats = cache.stats();
+        const mpki = kiloInstructions > 0 ? (stats.misses / kiloInstructions).toFixed(2) : "0";
+        const amat = calculateAMAT(cache).toFixed(2);
 
-    document.getElementById('metrics-cd').innerText = (statsD.hitRate * 100).toFixed(1);
-    document.getElementById('metrics-mpki-d').innerText = mpki_d;
-    document.getElementById('metrics-amat-d').innerText = amat_d.toFixed(2);
+        document.getElementById(`metrics-hr-${prefixes[i]}`).innerText = (stats.hitRate * 100).toFixed(1);
+        document.getElementById(`metrics-mpki-${prefixes[i]}`).innerText = mpki;
+        document.getElementById(`metrics-amat-${prefixes[i]}`).innerText = amat;
+    });
 }
